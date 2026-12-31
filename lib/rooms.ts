@@ -53,15 +53,40 @@ export type Room = {
 
 /* ─────────── Backend selection ─────────── */
 
-const UPSTASH_URL =
-  process.env.KV_REST_API_URL ||
-  process.env.UPSTASH_REDIS_REST_URL ||
-  "";
-const UPSTASH_TOKEN =
-  process.env.KV_REST_API_TOKEN ||
-  process.env.UPSTASH_REDIS_REST_TOKEN ||
-  "";
-const USE_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+// Accept every env-var naming pattern Vercel + Upstash have used over time.
+function pickEnv(suffixes: string[]): string {
+  // Direct exact matches first (fast path)
+  for (const s of suffixes) {
+    const v = process.env[s];
+    if (v) return v;
+  }
+  // Scan all env for *_<suffix> matches (Vercel marketplace integrations
+  // sometimes add a prefix like STORAGE_<name>_).
+  for (const key of Object.keys(process.env)) {
+    for (const s of suffixes) {
+      if (key.endsWith(`_${s}`) || key === s) {
+        const v = process.env[key];
+        if (v) return v;
+      }
+    }
+  }
+  return "";
+}
+
+const UPSTASH_URL = pickEnv([
+  "KV_REST_API_URL",
+  "UPSTASH_REDIS_REST_URL",
+  "REDIS_REST_API_URL",
+  "REDIS_URL", // last resort
+]);
+const UPSTASH_TOKEN = pickEnv([
+  "KV_REST_API_TOKEN",
+  "UPSTASH_REDIS_REST_TOKEN",
+  "REDIS_REST_API_TOKEN",
+]);
+const USE_UPSTASH = Boolean(
+  UPSTASH_URL && UPSTASH_TOKEN && UPSTASH_URL.startsWith("http")
+);
 
 const ROOM_TTL_SECONDS = 4 * 60 * 60; // 4 hours
 
