@@ -1,26 +1,92 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --rose-deep: #c8264f;
+  --rose-bright: #e23b6b;
+  --rose-soft: #f6c7d4;
+  --rose-pale: #fde0e8;
+  --cream: #fdf3e7;
+  --cream-soft: #f8ead1;
+  --ink: #2a1a1f;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-background: var(--cream);
+  --color-foreground: var(--ink);
+  --font-serif: var(--font-serif);
+  --font-hand: var(--font-hand);
+  --font-sans: var(--font-sans);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-sans), -apple-system, system-ui, sans-serif;
+}
+
+.font-serif {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.font-hand {
+  font-family: var(--font-hand), "Comic Sans MS", cursive;
+}
+
+/* Pink checkerboard border — two offset rows of squares */
+.checker-border {
+  background-image:
+    linear-gradient(
+      45deg,
+      var(--rose-deep) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--rose-deep) 75%
+    ),
+    linear-gradient(
+      45deg,
+      var(--rose-deep) 25%,
+      var(--rose-soft) 25%,
+      var(--rose-soft) 75%,
+      var(--rose-deep) 75%
+    );
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+  background-color: var(--rose-soft);
+}
+
+.pin-note {
+  position: relative;
+  transform: rotate(-1.5deg);
+}
+.pin-note::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 32px;
+  height: 14px;
+  background-image:
+    linear-gradient(
+      45deg,
+      var(--rose-deep) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--rose-deep) 75%
+    ),
+    linear-gradient(
+      45deg,
+      var(--rose-deep) 25%,
+      var(--rose-soft) 25%,
+      var(--rose-soft) 75%,
+      var(--rose-deep) 75%
+    );
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  border-radius: 2px;
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white !important; }
 }
