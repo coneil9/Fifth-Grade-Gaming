@@ -90,31 +90,29 @@ const USE_UPSTASH = Boolean(
 
 const ROOM_TTL_SECONDS = 4 * 60 * 60; // 4 hours
 
+// Upstash REST JSON-body format: POST /, body = ["CMD", "arg1", "arg2", ...]
+// This handles any value (including JSON) without URL-encoding issues.
 async function redis(cmd: (string | number)[]): Promise<unknown> {
-  const r = await fetch(`${UPSTASH_URL}/${cmd.map(encodeURIComponent).join("/")}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    cache: "no-store",
-  });
-  if (!r.ok) throw new Error(`Upstash ${r.status}: ${await r.text()}`);
-  const data = (await r.json()) as { result: unknown };
-  return data.result;
-}
-
-async function redisPost(cmd: (string | number)[], body: string): Promise<unknown> {
-  const r = await fetch(`${UPSTASH_URL}/${cmd.map(encodeURIComponent).join("/")}`, {
+  const r = await fetch(UPSTASH_URL, {
     method: "POST",
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    body,
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(cmd),
     cache: "no-store",
   });
-  if (!r.ok) throw new Error(`Upstash ${r.status}: ${await r.text()}`);
-  const data = (await r.json()) as { result: unknown };
+  if (!r.ok) {
+    throw new Error(`Upstash ${r.status}: ${await r.text()}`);
+  }
+  const data = (await r.json()) as { result?: unknown; error?: string };
+  if (data.error) throw new Error(`Upstash error: ${data.error}`);
   return data.result;
 }
 
 async function kvGet(key: string): Promise<Room | null> {
   if (USE_UPSTASH) {
-    const raw = (await redis(["get", key])) as string | null;
+    const raw = (await redis(["GET", key])) as string | null;
     if (!raw) return null;
     try {
       return JSON.parse(raw) as Room;
@@ -128,7 +126,7 @@ async function kvGet(key: string): Promise<Room | null> {
 async function kvSet(key: string, value: Room): Promise<void> {
   const serialized = JSON.stringify(value);
   if (USE_UPSTASH) {
-    await redisPost(["set", key, "EX", ROOM_TTL_SECONDS], serialized);
+    await redis(["SET", key, serialized, "EX", ROOM_TTL_SECONDS]);
     return;
   }
   memory.set(key, value);
