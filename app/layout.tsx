@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Playfair_Display, Caveat, Inter } from "next/font/google";
 import "./globals.css";
+import MobilePreview from "./mobile-preview";
 
 const playfair = Playfair_Display({
   variable: "--font-serif",
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col font-sans bg-[#FDF3E7]">
         {children}
+        <MobilePreview />
       </body>
     </html>
   );
