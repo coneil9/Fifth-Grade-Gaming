@@ -1,7 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+
+const BUILD_ID =
+  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local";
 
 export default function JoinEntry() {
   const router = useRouter();
@@ -10,6 +13,15 @@ export default function JoinEntry() {
     const c = code.trim().toUpperCase();
     if (c.length >= 4) router.push(`/join/${c}`);
   };
+  const [health, setHealth] = useState<string>("");
+  useEffect(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) =>
+        setHealth(d.backend === "upstash" ? "✓ server ready" : "⚠ server: " + d.backend)
+      )
+      .catch(() => setHealth("⚠ cannot reach server"));
+  }, []);
   return (
     <div className="min-h-screen flex flex-col">
       <div className="checker-border h-6" />
@@ -39,6 +51,9 @@ export default function JoinEntry() {
           >
             Join →
           </button>
+          <p className="mt-4 text-xs text-[#5a4048]">
+            build {BUILD_ID} · {health}
+          </p>
         </div>
       </main>
       <div className="checker-border h-6" />
