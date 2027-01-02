@@ -655,21 +655,21 @@ export function FourCorners() {
   const packSys = usePack<MCQ>("g.fourcorners", MCQ_PACKS.fourCorners);
   const host = useHostSession("four-corners");
   const [idx, setIdx] = useState(0);
-  const [reveal, setReveal] = useState(false);
-  const [timer, setTimer] = useState(0);
+  const [tick, setTick] = useState(0);
   const [showEdit, setShowEdit] = useState(false);
+  const [timeLimit, setTimeLimit] = useStored<number>("g.fc.time", 20);
 
   useEffect(() => {
-    if (timer <= 0) return;
-    const t = setInterval(() => setTimer((s) => s - 1), 1000);
+    const t = setInterval(() => setTick((v) => v + 1), 300);
     return () => clearInterval(t);
-  }, [timer]);
+  }, []);
 
   const q = packSys.data[idx];
+  const roomState = host.room?.state;
   const corners = ["A", "B", "C", "D"];
-  const colors = ["#c8264f", "#e23b6b", "#f06a92", "#b01f44"];
+  const colors = ["#c8264f", "#2563eb", "#eab308", "#16a34a"];
 
-  const sendToStudents = () => {
+  const sendQuestion = () => {
     if (!q) return;
     host.push({
       phase: "question",
@@ -678,122 +678,213 @@ export function FourCorners() {
       choices: q.choices,
       correctIndex: q.correctIndex,
       startedAt: Date.now(),
-      timeLimitMs: 30_000,
+      timeLimitMs: timeLimit * 1000,
     });
   };
 
-  const doReveal = () => {
-    setReveal(true);
-    if (host.session && q) {
-      host.push({
-        phase: "reveal",
-        questionIndex: idx,
-        prompt: q.q,
-        choices: q.choices,
-        correctIndex: q.correctIndex,
-      });
-    }
+  const revealAnswer = () => {
+    if (!q) return;
+    host.push({
+      phase: "reveal",
+      questionIndex: idx,
+      prompt: q.q,
+      choices: q.choices,
+      correctIndex: q.correctIndex,
+    });
   };
 
-  const next = () => {
-    setReveal(false);
-    setTimer(0);
+  const nextQuestion = () => {
     setIdx((i) => (i + 1) % packSys.data.length);
-    if (host.session) host.push({ phase: "lobby" });
+    host.push({ phase: "lobby" });
   };
+
+  const endGame = () => host.push({ phase: "ended" });
+  const backToLobby = () => {
+    setIdx(0);
+    host.push({ phase: "lobby" });
+  };
+
+  // Auto-reveal when time runs out
+  useEffect(() => {
+    if (!roomState || roomState.phase !== "question") return;
+    const elapsed = Date.now() - roomState.startedAt;
+    if (elapsed >= roomState.timeLimitMs) {
+      revealAnswer();
+    }
+  }, [tick, roomState]);
+
+  const secondsLeft =
+    roomState?.phase === "question"
+      ? Math.max(
+          0,
+          Math.ceil((roomState.timeLimitMs - (Date.now() - roomState.startedAt)) / 1000)
+        )
+      : null;
 
   if (!q) return <p className="text-center">No questions. Add some below.</p>;
 
   return (
-    <div className="space-y-6">
-      <PackPicker manager={packSys._manager} onChange={packSys.setPackIdx} />
-
-      {host.session ? (
-        <JoinBanner
-          code={host.session.code}
-          playerCount={host.room?.players.length ?? 0}
-        />
-      ) : (
-        <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8] flex items-center justify-between flex-wrap gap-3">
-          <p className="font-hand text-lg text-[#c8264f]">
-            Projector only? Or let students answer on iPads too?
+    <div className="space-y-5">
+      {!host.session ? (
+        <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f] text-center">
+          <p className="font-hand text-2xl text-[#c8264f]">Start a Four Corners Game</p>
+          <p className="text-[#5a4048] mt-2">
+            Projector shows A/B/C/D corners. Students tap their answer on iPad
+            (or walk to the physical corner).
           </p>
-          <button className={btnPrimary} onClick={host.startRoom}>
-            📱 Enable iPad Mode
+          <button className={`${btnPrimary} mt-4`} onClick={host.startRoom}>
+            ▶ Create Room & Start
           </button>
         </div>
-      )}
+      ) : (
+        <>
+          <JoinBanner
+            code={host.session.code}
+            playerCount={host.room?.players.length ?? 0}
+          />
 
-      <div className="bg-white rounded-2xl p-6 border-2 border-[#c8264f] shadow-lg text-center">
-        <p className="font-hand text-xl text-[#c8264f]">
-          Question {idx + 1} of {packSys.data.length}
-        </p>
-        <p className="text-2xl sm:text-3xl font-bold text-[#2a1a1f] mt-2">{q.q}</p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:gap-5 max-w-4xl mx-auto">
-        {q.choices.map((c, i) => {
-          const isCorrect = reveal && i === q.correctIndex;
-          const isWrong = reveal && i !== q.correctIndex;
-          const votes =
-            host.room?.players.filter(
-              (p) => p.lastAnswerQ === idx && p.lastAnswer === i
-            ).length ?? 0;
-          return (
-            <div
-              key={i}
-              className={`rounded-2xl p-6 sm:p-10 text-[#fdf3e7] shadow-lg transition relative ${
-                isCorrect ? "ring-8 ring-yellow-300 scale-105" : ""
-              } ${isWrong ? "opacity-40" : ""}`}
-              style={{ background: colors[i] }}
-            >
-              <p className="font-serif text-4xl sm:text-6xl font-black opacity-70">
-                {corners[i]}
-              </p>
-              <p className="text-xl sm:text-2xl font-semibold mt-2">{c}</p>
-              {host.session && (
-                <div className="absolute top-3 right-3 bg-black/30 rounded-full px-3 py-1 font-mono font-bold">
-                  {votes}
+          {roomState?.phase === "lobby" && (
+            <div className="bg-white rounded-2xl p-6 border-2 border-[#fde0e8]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-hand text-xl text-[#c8264f]">
+                    Question {idx + 1} of {packSys.data.length}
+                  </p>
+                  <p className="text-sm text-[#5a4048]">
+                    Preview: <span className="font-semibold">{q.q}</span>
+                  </p>
                 </div>
-              )}
+                <div className="flex gap-2">
+                  <button className={btnGhost} onClick={host.endRoom}>
+                    End room
+                  </button>
+                  <button className={btnPrimary} onClick={sendQuestion} disabled={!q}>
+                    ▶ Show Question {idx + 1}
+                  </button>
+                </div>
+              </div>
             </div>
-          );
-        })}
-      </div>
+          )}
 
-      <div className="flex flex-wrap justify-center gap-3">
-        {host.session && (
-          <button className={btnSecondary} onClick={sendToStudents}>
-            📱 Send to iPads
-          </button>
-        )}
-        {!reveal && !host.session && (
-          <button className={btnSecondary} onClick={() => setTimer(15)}>
-            ⏲ 15-second countdown
-          </button>
-        )}
-        {timer > 0 && (
-          <div className="px-5 py-2.5 rounded-full bg-[#2a1a1f] text-[#fdf3e7] font-bold font-mono">
-            {timer}s
-          </div>
-        )}
-        <button className={btnPrimary} onClick={doReveal} disabled={reveal}>
-          Reveal Answer
-        </button>
-        <button className={btnPrimary} onClick={next}>
-          Next Question →
-        </button>
-        <button className={btnGhost} onClick={() => setShowEdit((v) => !v)}>
-          {showEdit ? "Close Editor" : "✎ Edit"}
-        </button>
-      </div>
+          {(roomState?.phase === "question" || roomState?.phase === "reveal") && (
+            <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f]">
+              <div className="flex items-center justify-between">
+                <p className="font-hand text-xl text-[#c8264f]">
+                  Q {idx + 1} / {packSys.data.length}
+                </p>
+                {roomState.phase === "question" && secondsLeft !== null && (
+                  <div className="bg-[#2a1a1f] text-[#fdf3e7] px-4 py-2 rounded-full font-mono font-black text-2xl">
+                    {secondsLeft}s
+                  </div>
+                )}
+              </div>
+              <p className="font-serif text-2xl sm:text-3xl font-black text-[#2a1a1f] mt-4 text-center">
+                {q.q}
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:gap-5 mt-6">
+                {q.choices.map((c, i) => {
+                  const isCorrect =
+                    roomState.phase === "reveal" && i === q.correctIndex;
+                  const isWrong =
+                    roomState.phase === "reveal" && i !== q.correctIndex;
+                  const votes =
+                    host.room?.players.filter(
+                      (p) => p.lastAnswerQ === idx && p.lastAnswer === i
+                    ).length ?? 0;
+                  return (
+                    <div
+                      key={i}
+                      className={`rounded-2xl p-5 sm:p-8 text-white shadow-lg transition relative ${
+                        isCorrect ? "ring-8 ring-yellow-300 scale-105" : ""
+                      } ${isWrong ? "opacity-40" : ""}`}
+                      style={{ background: colors[i] }}
+                    >
+                      <p className="font-serif text-4xl sm:text-6xl font-black opacity-70">
+                        {corners[i]}
+                      </p>
+                      <p className="text-lg sm:text-xl font-semibold mt-2">{c}</p>
+                      <div className="absolute top-3 right-3 bg-black/30 rounded-full px-3 py-1 font-mono font-bold">
+                        {votes}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-5 flex items-center justify-between">
+                <p className="text-sm text-[#5a4048]">
+                  {
+                    host.room?.players.filter((p) => p.lastAnswerQ === idx)
+                      .length ?? 0
+                  }{" "}
+                  / {host.room?.players.length ?? 0} answered
+                </p>
+                <div className="flex gap-2">
+                  {roomState.phase === "question" && (
+                    <button className={btnPrimary} onClick={revealAnswer}>
+                      Reveal Answer
+                    </button>
+                  )}
+                  {roomState.phase === "reveal" && (
+                    <>
+                      <button className={btnGhost} onClick={endGame}>
+                        End game
+                      </button>
+                      <button className={btnPrimary} onClick={nextQuestion}>
+                        Next Question →
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
-      {host.session && (
-        <LivePlayerBoard
-          players={host.room?.players ?? []}
-          currentQIdx={idx}
-        />
+          {roomState?.phase === "ended" && (
+            <div className="bg-[#c8264f] text-[#fdf3e7] rounded-2xl p-8 text-center">
+              <p className="font-hand text-3xl">🎉 Game Over!</p>
+              <div className="mt-4 flex justify-center gap-2">
+                <button className={btnSecondary} onClick={backToLobby}>
+                  ↻ Play Again
+                </button>
+                <button
+                  className={`${btn} bg-white text-[#c8264f] hover:bg-[#fde0e8]`}
+                  onClick={host.endRoom}
+                >
+                  End Room
+                </button>
+              </div>
+            </div>
+          )}
+
+          <LivePlayerBoard
+            players={host.room?.players ?? []}
+            currentQIdx={roomState?.phase === "question" ? idx : undefined}
+            dark={roomState?.phase === "ended"}
+          />
+        </>
       )}
+
+      <PackManager manager={packSys._manager} />
+
+      <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8] flex items-center gap-3">
+        <span className="font-hand text-lg text-[#c8264f]">
+          Seconds per question:
+        </span>
+        <input
+          type="number"
+          min={5}
+          max={90}
+          value={timeLimit}
+          onChange={(e) => setTimeLimit(Number(e.target.value))}
+          className="w-24 px-3 py-1 border-2 border-[#fde0e8] rounded"
+        />
+      </div>
+
+      <div className="flex justify-center">
+        <button className={btnGhost} onClick={() => setShowEdit((v) => !v)}>
+          {showEdit ? "Close Editor" : "✎ Edit Questions"}
+        </button>
+      </div>
 
       {showEdit && <MCQEditor data={packSys.data} onChange={packSys.setData} />}
     </div>
@@ -805,137 +896,251 @@ export function FourCorners() {
    ═════════════════════════════════════════════ */
 
 export function BeatTheClock() {
-  const packSys = usePack<QA>("g.beat", QA_PACKS.beatTheClock);
+  const packSys = usePack<MCQ>("g.beat.mcq", MCQ_PACKS.beatTheClock);
+  const [timeLimit, setTimeLimit] = useStored<number>("g.beat.time", 10);
   const host = useHostSession("beat-the-clock");
-  const [seconds, setSeconds] = useState(60);
-  const [running, setRunning] = useState(false);
-  const [score, setScore] = useState(0);
   const [idx, setIdx] = useState(0);
-  const [showA, setShowA] = useState(false);
+  const [tick, setTick] = useState(0);
   const [showEdit, setShowEdit] = useState(false);
-  const [finished, setFinished] = useState(false);
 
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => {
-      setSeconds((s) => {
-        if (s <= 1) {
-          setRunning(false);
-          setFinished(true);
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
+    const t = setInterval(() => setTick((v) => v + 1), 250);
     return () => clearInterval(t);
-  }, [running]);
-
-  const start = () => {
-    setScore(0);
-    setIdx(0);
-    setSeconds(60);
-    setShowA(false);
-    setFinished(false);
-    setRunning(true);
-  };
-
-  const mark = (right: boolean) => {
-    if (right) setScore((s) => s + 1);
-    setShowA(false);
-    setIdx((i) => (i + 1) % packSys.data.length);
-  };
+  }, []);
 
   const q = packSys.data[idx];
+  const roomState = host.room?.state;
+
+  const sendQuestion = () => {
+    if (!q) return;
+    host.push({
+      phase: "question",
+      questionIndex: idx,
+      prompt: q.q,
+      choices: q.choices,
+      correctIndex: q.correctIndex,
+      startedAt: Date.now(),
+      timeLimitMs: timeLimit * 1000,
+    });
+  };
+
+  const revealAnswer = () => {
+    if (!q) return;
+    host.push({
+      phase: "reveal",
+      questionIndex: idx,
+      prompt: q.q,
+      choices: q.choices,
+      correctIndex: q.correctIndex,
+    });
+  };
+
+  const nextQuestion = () => {
+    const nextIdx = idx + 1;
+    if (nextIdx >= packSys.data.length) {
+      host.push({ phase: "ended" });
+      return;
+    }
+    setIdx(nextIdx);
+    // Auto-send next question immediately (that's the "beat the clock" feel)
+    const nq = packSys.data[nextIdx];
+    host.push({
+      phase: "question",
+      questionIndex: nextIdx,
+      prompt: nq.q,
+      choices: nq.choices,
+      correctIndex: nq.correctIndex,
+      startedAt: Date.now(),
+      timeLimitMs: timeLimit * 1000,
+    });
+  };
+
+  const endGame = () => host.push({ phase: "ended" });
+  const backToLobby = () => {
+    setIdx(0);
+    host.push({ phase: "lobby" });
+  };
+
+  // Auto-reveal + auto-advance when time runs out
+  useEffect(() => {
+    if (!roomState || roomState.phase !== "question") return;
+    const elapsed = Date.now() - roomState.startedAt;
+    if (elapsed >= roomState.timeLimitMs) {
+      revealAnswer();
+    }
+  }, [tick, roomState]);
+
+  // After 3 seconds of reveal, auto-advance
+  const [revealStart, setRevealStart] = useState<number | null>(null);
+  useEffect(() => {
+    if (roomState?.phase === "reveal") {
+      if (!revealStart) setRevealStart(Date.now());
+      else if (Date.now() - revealStart > 3000) {
+        setRevealStart(null);
+        nextQuestion();
+      }
+    } else {
+      setRevealStart(null);
+    }
+  }, [tick, roomState?.phase]);
+
+  const secondsLeft =
+    roomState?.phase === "question"
+      ? Math.max(
+          0,
+          Math.ceil((roomState.timeLimitMs - (Date.now() - roomState.startedAt)) / 1000)
+        )
+      : null;
+
+  const COLORS = ["#c8264f", "#2563eb", "#eab308", "#16a34a"];
+  const SHAPES = ["▲", "◆", "●", "■"];
+  const answeredCount =
+    roomState?.phase === "question"
+      ? host.room?.players.filter((p) => p.lastAnswerQ === idx).length ?? 0
+      : 0;
 
   return (
-    <div className="space-y-6">
-      <PackPicker manager={packSys._manager} onChange={packSys.setPackIdx} />
-
+    <div className="space-y-5">
       {!host.session ? (
-        <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8] flex items-center justify-between flex-wrap gap-3">
-          <p className="font-hand text-lg text-[#c8264f]">
-            Want a whole-class scoreboard? Enable iPad mode.
+        <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f] text-center">
+          <p className="font-hand text-2xl text-[#c8264f]">Start a Beat-the-Clock Race</p>
+          <p className="text-[#5a4048] mt-2">
+            Rapid-fire questions · 10 seconds each · first to answer fastest wins.
+            Students join on iPads.
           </p>
-          <button className={btnPrimary} onClick={host.startRoom}>
-            📱 Enable iPad Mode
-          </button>
-        </div>
-      ) : (
-        <JoinBanner
-          code={host.session.code}
-          playerCount={host.room?.players.length ?? 0}
-        />
-      )}
-
-      {finished ? (
-        <div className="bg-white rounded-2xl p-10 border-4 border-[#c8264f] text-center max-w-xl mx-auto">
-          <p className="font-hand text-3xl text-[#c8264f]">Time&apos;s up!</p>
-          <p className="font-serif text-7xl font-black text-[#c8264f] mt-4">
-            {score}
-          </p>
-          <p className="text-lg text-[#5a4048] mt-2">correct in 60 seconds</p>
-          <button className={`${btnPrimary} mt-6`} onClick={start}>
-            ▶ Play Again
+          <button className={`${btnPrimary} mt-4`} onClick={host.startRoom}>
+            ▶ Create Room & Start
           </button>
         </div>
       ) : (
         <>
-          <div className="flex justify-center gap-4">
-            <div className="bg-[#c8264f] text-[#fdf3e7] rounded-2xl px-6 py-3 text-center">
-              <p className="text-xs uppercase tracking-wide opacity-80">Time</p>
-              <p className="font-mono font-black text-4xl">{seconds}s</p>
-            </div>
-            <div className="bg-[#2a1a1f] text-[#fdf3e7] rounded-2xl px-6 py-3 text-center">
-              <p className="text-xs uppercase tracking-wide opacity-80">Score</p>
-              <p className="font-mono font-black text-4xl">{score}</p>
-            </div>
-          </div>
+          <JoinBanner
+            code={host.session.code}
+            playerCount={host.room?.players.length ?? 0}
+          />
 
-          {!running && seconds === 60 && (
-            <div className="text-center">
-              <button className={btnPrimary} onClick={start}>
-                ▶ Start 60-second round
-              </button>
+          {roomState?.phase === "lobby" && (
+            <div className="bg-white rounded-2xl p-6 border-2 border-[#fde0e8]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-hand text-xl text-[#c8264f]">
+                    Ready to start the race?
+                  </p>
+                  <p className="text-sm text-[#5a4048]">
+                    {packSys.data.length} questions · {timeLimit} seconds each
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button className={btnGhost} onClick={host.endRoom}>
+                    End room
+                  </button>
+                  <button className={btnPrimary} onClick={sendQuestion} disabled={!q}>
+                    🏁 Start Race
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
-          {running && q && (
-            <div className="bg-white rounded-2xl p-8 border-2 border-[#c8264f] shadow-lg text-center max-w-2xl mx-auto">
-              <p className="font-serif text-4xl sm:text-6xl font-black text-[#2a1a1f]">
-                {q.q}
+          {roomState?.phase === "question" && (
+            <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f]">
+              <div className="flex items-center justify-between">
+                <p className="font-hand text-xl text-[#c8264f]">
+                  Q {idx + 1} / {packSys.data.length}
+                </p>
+                <div className="bg-[#2a1a1f] text-[#fdf3e7] px-4 py-2 rounded-full font-mono font-black text-2xl">
+                  {secondsLeft}s
+                </div>
+              </div>
+              <p className="font-serif text-3xl sm:text-5xl font-black text-[#2a1a1f] mt-4 text-center">
+                {roomState.prompt}
               </p>
-              {showA && (
-                <p className="mt-4 text-2xl font-bold text-[#c8264f]">= {q.a}</p>
-              )}
-              <div className="flex flex-wrap justify-center gap-3 mt-6">
-                <button className={btnGhost} onClick={() => setShowA((v) => !v)}>
-                  {showA ? "Hide" : "Show"} Answer
+              <div className="grid grid-cols-2 gap-3 mt-6">
+                {(roomState.choices ?? []).map((c, i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl p-4 text-white flex items-center gap-3 shadow-lg"
+                    style={{ background: COLORS[i] }}
+                  >
+                    <span className="text-4xl">{SHAPES[i]}</span>
+                    <span className="font-serif text-xl font-bold">{c}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 text-center text-sm text-[#5a4048]">
+                {answeredCount} / {host.room?.players.length ?? 0} answered
+              </p>
+              <div className="flex justify-center gap-2 mt-3">
+                <button className={btnGhost} onClick={revealAnswer}>
+                  ⏭ Skip to reveal
                 </button>
-                <button
-                  className={`${btn} bg-green-600 text-white hover:bg-green-700`}
-                  onClick={() => mark(true)}
-                >
-                  ✓ Right
-                </button>
-                <button
-                  className={`${btn} bg-slate-400 text-white hover:bg-slate-500`}
-                  onClick={() => mark(false)}
-                >
-                  Skip
+                <button className={btnGhost} onClick={endGame}>
+                  ⏹ End race early
                 </button>
               </div>
             </div>
           )}
+
+          {roomState?.phase === "reveal" && (
+            <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f] text-center">
+              <p className="font-hand text-xl text-[#c8264f]">The answer is…</p>
+              <p className="font-serif text-4xl font-black text-[#2a1a1f] mt-2">
+                {q?.choices[q.correctIndex]}
+              </p>
+              <p className="text-sm text-[#5a4048] mt-3">
+                Next question coming…
+              </p>
+            </div>
+          )}
+
+          {roomState?.phase === "ended" && (
+            <div className="bg-[#c8264f] text-[#fdf3e7] rounded-2xl p-8 text-center">
+              <p className="font-hand text-3xl">🏁 Race Over!</p>
+              <div className="mt-4 flex justify-center gap-2">
+                <button className={btnSecondary} onClick={backToLobby}>
+                  ↻ Race Again
+                </button>
+                <button
+                  className={`${btn} bg-white text-[#c8264f] hover:bg-[#fde0e8]`}
+                  onClick={host.endRoom}
+                >
+                  End Room
+                </button>
+              </div>
+            </div>
+          )}
+
+          <LivePlayerBoard
+            players={host.room?.players ?? []}
+            currentQIdx={roomState?.phase === "question" ? idx : undefined}
+            dark={roomState?.phase === "ended"}
+          />
         </>
       )}
 
-      <div className="flex justify-center gap-3">
+      <PackManager manager={packSys._manager} />
+
+      <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8] flex items-center gap-3">
+        <span className="font-hand text-lg text-[#c8264f]">
+          Seconds per question:
+        </span>
+        <input
+          type="number"
+          min={5}
+          max={60}
+          value={timeLimit}
+          onChange={(e) => setTimeLimit(Number(e.target.value))}
+          className="w-24 px-3 py-1 border-2 border-[#fde0e8] rounded"
+        />
+      </div>
+
+      <div className="flex justify-center">
         <button className={btnGhost} onClick={() => setShowEdit((v) => !v)}>
           {showEdit ? "Close Editor" : "✎ Edit Questions"}
         </button>
       </div>
 
-      {showEdit && <QAEditor data={packSys.data} onChange={packSys.setData} />}
+      {showEdit && <MCQEditor data={packSys.data} onChange={packSys.setData} />}
     </div>
   );
 }
@@ -948,50 +1153,20 @@ export function Snowball() {
   const packSys = usePack<MCQ>("g.snowball", MCQ_PACKS.snowball);
   const host = useHostSession("snowball");
   const [idx, setIdx] = useState(0);
-  const [pos, setPos] = useState(0);
-  const [turn, setTurn] = useState<"Penguins" | "Polar Bears">("Penguins");
-  const [feedback, setFeedback] = useState<"right" | "wrong" | null>(null);
+  const [pos, setPos] = useStored<number>("g.snowball.pos", 0);
+  const [tick, setTick] = useState(0);
   const [showEdit, setShowEdit] = useState(false);
 
+  useEffect(() => {
+    const t = setInterval(() => setTick((v) => v + 1), 300);
+    return () => clearInterval(t);
+  }, []);
+
   const q = packSys.data[idx % packSys.data.length];
+  const roomState = host.room?.state;
+
   const won =
     pos >= 5 ? "Penguins 🐧" : pos <= -5 ? "Polar Bears 🐻‍❄️" : null;
-
-  const answer = (choiceIdx: number) => {
-    if (won) return;
-    const correct = choiceIdx === q.correctIndex;
-    setFeedback(correct ? "right" : "wrong");
-    setTimeout(() => {
-      if (correct) {
-        setPos((p) => p + (turn === "Penguins" ? 1 : -1));
-      } else {
-        setPos((p) => p + (turn === "Penguins" ? -1 : 1));
-      }
-      setTurn((t) => (t === "Penguins" ? "Polar Bears" : "Penguins"));
-      setIdx((i) => i + 1);
-      setFeedback(null);
-    }, 1200);
-  };
-
-  const reset = () => {
-    setIdx(0);
-    setPos(0);
-    setTurn("Penguins");
-    setFeedback(null);
-  };
-
-  const pushCurrent = () => {
-    if (!q) return;
-    host.push({
-      phase: "question",
-      questionIndex: idx,
-      prompt: `${turn}: ${q.q}`,
-      choices: q.choices,
-      correctIndex: q.correctIndex,
-      startedAt: Date.now(),
-      timeLimitMs: 25_000,
-    });
-  };
 
   const penguins = (host.room?.players ?? []).filter(
     (p) => p.team === "Penguins"
@@ -1000,123 +1175,284 @@ export function Snowball() {
     (p) => p.team === "Polar Bears"
   );
 
+  const sendQuestion = () => {
+    if (!q) return;
+    host.push({
+      phase: "question",
+      questionIndex: idx,
+      prompt: q.q,
+      choices: q.choices,
+      correctIndex: q.correctIndex,
+      startedAt: Date.now(),
+      timeLimitMs: 20_000,
+    });
+  };
+
+  const revealAndMoveSnowball = () => {
+    if (!q || !host.room) return;
+    // Majority per team decides who won the round
+    const pCorrect = penguins.filter(
+      (p) => p.lastAnswerQ === idx && p.lastAnswer === q.correctIndex
+    ).length;
+    const bCorrect = bears.filter(
+      (p) => p.lastAnswerQ === idx && p.lastAnswer === q.correctIndex
+    ).length;
+    const pPct = penguins.length > 0 ? pCorrect / penguins.length : 0;
+    const bPct = bears.length > 0 ? bCorrect / bears.length : 0;
+
+    let delta = 0;
+    if (pPct > bPct) delta = 1; // Penguins pull right
+    else if (bPct > pPct) delta = -1; // Polar Bears pull left
+
+    const newPos = Math.max(-5, Math.min(5, pos + delta));
+    setPos(newPos);
+
+    host.push({
+      phase: "reveal",
+      questionIndex: idx,
+      prompt: q.q,
+      choices: q.choices,
+      correctIndex: q.correctIndex,
+    });
+  };
+
+  const nextRound = () => {
+    if (won) return;
+    setIdx((i) => (i + 1) % packSys.data.length);
+    host.push({ phase: "lobby" });
+  };
+
+  // Auto-reveal when time runs out
+  useEffect(() => {
+    if (!roomState || roomState.phase !== "question") return;
+    const elapsed = Date.now() - roomState.startedAt;
+    if (elapsed >= roomState.timeLimitMs) {
+      revealAndMoveSnowball();
+    }
+  }, [tick, roomState]);
+
+  const reset = () => {
+    setIdx(0);
+    setPos(0);
+    host.push({ phase: "lobby" });
+  };
+
+  const secondsLeft =
+    roomState?.phase === "question"
+      ? Math.max(
+          0,
+          Math.ceil((roomState.timeLimitMs - (Date.now() - roomState.startedAt)) / 1000)
+        )
+      : null;
+
   return (
     <div className="space-y-5">
-      <PackPicker manager={packSys._manager} onChange={packSys.setPackIdx} />
-
-      {host.session ? (
-        <JoinBanner
-          code={host.session.code}
-          playerCount={host.room?.players.length ?? 0}
-        />
-      ) : (
-        <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8] flex items-center justify-between flex-wrap gap-3">
-          <p className="font-hand text-lg text-[#c8264f]">
-            Let students join a team on iPads to buzz in with answers.
-          </p>
-          <button className={btnPrimary} onClick={host.startRoom}>
-            📱 Enable iPad Mode
-          </button>
-        </div>
-      )}
-
-      <div className="bg-gradient-to-b from-sky-100 to-white rounded-2xl p-6 border-2 border-sky-200">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-center">
-            <p className="text-4xl">🐧</p>
-            <p className="font-serif font-bold">Penguins</p>
-            <p className="text-xs text-slate-500">{penguins.length} player{penguins.length === 1 ? "" : "s"}</p>
-          </div>
-          <div className="text-center">
-            <p className="text-4xl">🐻‍❄️</p>
-            <p className="font-serif font-bold">Polar Bears</p>
-            <p className="text-xs text-slate-500">{bears.length} player{bears.length === 1 ? "" : "s"}</p>
-          </div>
-        </div>
-        <div className="relative h-16 flex items-center">
-          <div className="absolute inset-0 flex items-center">
-            <div className="flex-1 border-t-4 border-dashed border-slate-400" />
-          </div>
-          <div className="absolute inset-y-0 left-0 w-px bg-sky-600" />
-          <div className="absolute inset-y-0 right-0 w-px bg-sky-600" />
-          <div className="absolute inset-y-0 left-1/2 w-px bg-red-500 -translate-x-1/2" />
-          <div
-            className="absolute text-5xl transition-all duration-700 ease-out"
-            style={{ left: `calc(${50 + pos * 10}% - 24px)` }}
-          >
-            ❄️
-          </div>
-        </div>
-      </div>
-
-      {won ? (
-        <div className="bg-[#c8264f] text-[#fdf3e7] rounded-2xl p-8 text-center">
-          <p className="font-hand text-3xl">🏆 Winner</p>
-          <p className="font-serif text-5xl font-black mt-2">{won}</p>
-          <button className={`${btnSecondary} mt-5`} onClick={reset}>
-            ▶ Play Again
-          </button>
-        </div>
-      ) : (
+      {!host.session ? (
         <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f] text-center">
-          <p className="font-hand text-xl text-[#c8264f]">
-            {turn === "Penguins" ? "🐧 Penguins' turn" : "🐻‍❄️ Polar Bears' turn"}
+          <p className="font-hand text-2xl text-[#c8264f]">Start Snowball Tug-of-War</p>
+          <p className="text-[#5a4048] mt-2">
+            Students join a team (Penguins 🐧 or Polar Bears 🐻‍❄️) on their iPads.
+            Whichever team gets more right answers pulls the snowball toward their side.
+            First team to pull it 5 spots wins!
           </p>
-          <p className="font-serif text-4xl sm:text-5xl font-black text-[#2a1a1f] mt-3">
-            {q.q}
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-            {q.choices.map((c, i) => (
-              <button
-                key={i}
-                onClick={() => answer(i)}
-                disabled={feedback !== null}
-                className={`py-4 rounded-xl font-serif font-black text-xl transition ${
-                  feedback === null
-                    ? "bg-[#fde0e8] text-[#c8264f] hover:bg-[#c8264f] hover:text-[#fdf3e7]"
-                    : i === q.correctIndex
-                    ? "bg-green-500 text-white"
-                    : "bg-slate-200 text-slate-500"
-                }`}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-          {feedback && (
-            <p
-              className={`mt-4 font-hand text-2xl ${
-                feedback === "right" ? "text-green-600" : "text-red-600"
-              }`}
-            >
-              {feedback === "right"
-                ? "✓ Correct!"
-                : `✗ Answer: ${q.choices[q.correctIndex]}`}
-            </p>
-          )}
-          {host.session && (
-            <button className={`${btnGhost} mt-4`} onClick={pushCurrent}>
-              📱 Send this question to iPads
-            </button>
-          )}
+          <button className={`${btnPrimary} mt-4`} onClick={host.startRoom}>
+            ▶ Create Room & Start
+          </button>
         </div>
+      ) : (
+        <>
+          <JoinBanner
+            code={host.session.code}
+            playerCount={host.room?.players.length ?? 0}
+          />
+
+          {/* Tug of war visual — always visible */}
+          <div className="bg-gradient-to-b from-sky-100 to-white rounded-2xl p-6 border-2 border-sky-200">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-center flex-1">
+                <p className="text-5xl">🐧</p>
+                <p className="font-serif font-black text-xl">Penguins</p>
+                <p className="text-sm text-slate-500">
+                  {penguins.length} player{penguins.length === 1 ? "" : "s"}
+                </p>
+              </div>
+              <div className="text-center flex-1">
+                <p className="text-5xl">🐻‍❄️</p>
+                <p className="font-serif font-black text-xl">Polar Bears</p>
+                <p className="text-sm text-slate-500">
+                  {bears.length} player{bears.length === 1 ? "" : "s"}
+                </p>
+              </div>
+            </div>
+            <div className="relative h-20 flex items-center">
+              <div className="absolute inset-0 flex items-center">
+                <div className="flex-1 border-t-8 border-dashed border-slate-400" />
+              </div>
+              <div className="absolute inset-y-0 left-0 w-1 bg-sky-600" />
+              <div className="absolute inset-y-0 right-0 w-1 bg-sky-600" />
+              <div className="absolute inset-y-0 left-1/2 w-px bg-red-500 -translate-x-1/2" />
+              <div
+                className="absolute text-6xl transition-all duration-700 ease-out"
+                style={{ left: `calc(${50 + pos * 10}% - 32px)` }}
+              >
+                ❄️
+              </div>
+            </div>
+            <p className="text-center text-xs text-slate-500 mt-2">
+              {pos === 0
+                ? "Tied at center"
+                : pos > 0
+                ? `${pos} toward Penguins`
+                : `${-pos} toward Polar Bears`}
+            </p>
+          </div>
+
+          {won ? (
+            <div className="bg-[#c8264f] text-[#fdf3e7] rounded-2xl p-8 text-center">
+              <p className="font-hand text-3xl">🏆 Winner</p>
+              <p className="font-serif text-5xl font-black mt-2">{won}</p>
+              <div className="mt-5 flex justify-center gap-2">
+                <button className={btnSecondary} onClick={reset}>
+                  ▶ Play Again
+                </button>
+                <button
+                  className={`${btn} bg-white text-[#c8264f] hover:bg-[#fde0e8]`}
+                  onClick={host.endRoom}
+                >
+                  End Room
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {roomState?.phase === "lobby" && (
+                <div className="bg-white rounded-2xl p-6 border-2 border-[#fde0e8]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-hand text-xl text-[#c8264f]">
+                        Round {idx + 1}
+                      </p>
+                      <p className="text-sm text-[#5a4048]">
+                        Both teams will see the same question. Whichever team
+                        answers right more often pulls the snowball.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className={btnGhost} onClick={reset}>
+                        ↻ Reset
+                      </button>
+                      <button
+                        className={btnPrimary}
+                        onClick={sendQuestion}
+                        disabled={!q || (penguins.length === 0 && bears.length === 0)}
+                      >
+                        ▶ Start Round {idx + 1}
+                      </button>
+                    </div>
+                  </div>
+                  {penguins.length === 0 && bears.length === 0 && (
+                    <p className="mt-3 text-sm text-amber-700">
+                      Waiting for students to pick a team on their iPads…
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {roomState?.phase === "question" && (
+                <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f]">
+                  <div className="flex items-center justify-between">
+                    <p className="font-hand text-xl text-[#c8264f]">Round {idx + 1}</p>
+                    <div className="bg-[#2a1a1f] text-[#fdf3e7] px-4 py-2 rounded-full font-mono font-black text-2xl">
+                      {secondsLeft}s
+                    </div>
+                  </div>
+                  <p className="font-serif text-3xl sm:text-4xl font-black text-[#2a1a1f] mt-4 text-center">
+                    {roomState.prompt}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
+                    {(roomState.choices ?? []).map((c, i) => {
+                      const COLORS = ["#c8264f", "#2563eb", "#eab308", "#16a34a"];
+                      return (
+                        <div
+                          key={i}
+                          className="rounded-xl p-4 text-white text-center shadow-lg"
+                          style={{ background: COLORS[i] }}
+                        >
+                          <p className="font-serif text-2xl font-bold">{c}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between text-sm text-[#5a4048]">
+                    <span>
+                      🐧 {penguins.filter((p) => p.lastAnswerQ === idx).length} /{" "}
+                      {penguins.length} answered
+                    </span>
+                    <button className={btnGhost} onClick={revealAndMoveSnowball}>
+                      ⏭ Skip to reveal
+                    </button>
+                    <span>
+                      🐻‍❄️ {bears.filter((p) => p.lastAnswerQ === idx).length} /{" "}
+                      {bears.length} answered
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {roomState?.phase === "reveal" && (
+                <div className="bg-white rounded-2xl p-6 border-4 border-[#c8264f] text-center">
+                  <p className="font-hand text-xl text-[#c8264f]">Answer</p>
+                  <p className="font-serif text-4xl font-black text-[#2a1a1f] mt-2">
+                    {q.choices[q.correctIndex]}
+                  </p>
+                  <div className="grid grid-cols-2 gap-3 mt-5 max-w-md mx-auto">
+                    <div className="bg-sky-100 rounded-xl p-3">
+                      <p className="text-3xl">🐧</p>
+                      <p className="font-mono text-2xl font-black">
+                        {
+                          penguins.filter(
+                            (p) => p.lastAnswerQ === idx && p.lastAnswerCorrect
+                          ).length
+                        }{" "}
+                        / {penguins.length}
+                      </p>
+                      <p className="text-xs">correct</p>
+                    </div>
+                    <div className="bg-indigo-100 rounded-xl p-3">
+                      <p className="text-3xl">🐻‍❄️</p>
+                      <p className="font-mono text-2xl font-black">
+                        {
+                          bears.filter(
+                            (p) => p.lastAnswerQ === idx && p.lastAnswerCorrect
+                          ).length
+                        }{" "}
+                        / {bears.length}
+                      </p>
+                      <p className="text-xs">correct</p>
+                    </div>
+                  </div>
+                  <button className={`${btnPrimary} mt-5`} onClick={nextRound}>
+                    Next Round →
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          <LivePlayerBoard
+            players={host.room?.players ?? []}
+            currentQIdx={roomState?.phase === "question" ? idx : undefined}
+          />
+        </>
       )}
 
-      <div className="flex justify-center gap-3">
-        <button className={btnGhost} onClick={reset}>
-          ↻ New Game
-        </button>
+      <PackManager manager={packSys._manager} />
+
+      <div className="flex justify-center">
         <button className={btnGhost} onClick={() => setShowEdit((v) => !v)}>
-          {showEdit ? "Close Editor" : "✎ Edit"}
+          {showEdit ? "Close Editor" : "✎ Edit Questions"}
         </button>
       </div>
-
-      {host.session && (
-        <LivePlayerBoard
-          players={host.room?.players ?? []}
-          currentQIdx={idx}
-        />
-      )}
 
       {showEdit && <MCQEditor data={packSys.data} onChange={packSys.setData} />}
     </div>
