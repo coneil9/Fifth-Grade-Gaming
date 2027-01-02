@@ -97,6 +97,20 @@ export function usePacks<T>(storageKey: string, builtins: Pack<T>[]) {
 
 /* ───────── PackManager UI ───────── */
 
+/* Extract a short human-readable label from any pack item for the preview. */
+function previewLabel(item: unknown): string {
+  if (typeof item === "string") return item;
+  if (item && typeof item === "object") {
+    const o = item as Record<string, unknown>;
+    const candidates = ["q", "word", "name", "event", "answer", "prompt"];
+    for (const k of candidates) {
+      const v = o[k];
+      if (typeof v === "string" && v.trim()) return v;
+    }
+  }
+  return "(item)";
+}
+
 export function PackManager<T>({
   manager,
   emptyTemplate,
@@ -105,6 +119,7 @@ export function PackManager<T>({
   emptyTemplate?: T[];
 }) {
   const [editing, setEditing] = useState(false);
+  const [showContents, setShowContents] = useState(false);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [newPackName, setNewPackName] = useState("");
@@ -125,6 +140,8 @@ export function PackManager<T>({
     setNewPackName("");
   };
 
+  const activeItems = manager.activePack?.items ?? [];
+
   return (
     <div className="bg-white rounded-2xl p-4 border-2 border-[#fde0e8]">
       <div className="flex flex-wrap items-center gap-2">
@@ -136,10 +153,19 @@ export function PackManager<T>({
         >
           {manager.packs.map((p, i) => (
             <option key={i} value={i}>
-              {p.name}
+              {p.name} ({p.items.length})
             </option>
           ))}
         </select>
+        <span className="px-3 py-1.5 rounded-full bg-[#fde0e8] text-[#c8264f] text-sm font-semibold">
+          {activeItems.length} item{activeItems.length === 1 ? "" : "s"}
+        </span>
+        <button
+          onClick={() => setShowContents((v) => !v)}
+          className="px-3 py-2 rounded-full bg-white border-2 border-[#fde0e8] text-[#c8264f] text-sm font-semibold hover:border-[#c8264f]"
+        >
+          {showContents ? "Hide contents" : "👁 View contents"}
+        </button>
         <button
           onClick={() => setEditing((v) => !v)}
           className="px-3 py-2 rounded-full bg-[#fde0e8] text-[#c8264f] text-sm font-semibold hover:bg-[#f6c7d4]"
@@ -147,6 +173,33 @@ export function PackManager<T>({
           {editing ? "Done" : "⚙ Manage Packs"}
         </button>
       </div>
+
+      {showContents && (
+        <div className="mt-3 bg-[#fde0e8] rounded-xl p-3 max-h-60 overflow-y-auto">
+          <p className="text-xs text-[#5a4048] mb-2">
+            Contents of <span className="font-bold">{manager.activePack?.name}</span>{" "}
+            — read-only preview. Use the game&apos;s <em>✎ Edit</em> button to
+            change items.
+          </p>
+          {activeItems.length === 0 ? (
+            <p className="text-sm italic text-[#5a4048]">
+              This pack is empty. Click <em>✎ Edit</em> on the game to add items.
+            </p>
+          ) : (
+            <ol className="space-y-1 list-decimal list-inside">
+              {activeItems.map((item, i) => (
+                <li
+                  key={i}
+                  className="text-sm text-[#2a1a1f] truncate"
+                  title={previewLabel(item)}
+                >
+                  {previewLabel(item)}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
 
       {editing && (
         <div className="mt-4 space-y-3 border-t-2 border-[#fde0e8] pt-4">

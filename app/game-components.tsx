@@ -1649,7 +1649,24 @@ export function GuessWord() {
   const [showHint, setShowHint] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
 
-  const target = packSys.data[idx]?.word ?? "";
+  // Clamp idx if the current pack has fewer words than the previous one
+  useEffect(() => {
+    if (idx >= packSys.data.length && packSys.data.length > 0) {
+      setIdx(0);
+    }
+  }, [packSys.data.length, idx]);
+
+  const target = (packSys.data[idx]?.word ?? "").toUpperCase();
+
+  // CRITICAL FIX: reset the typed guess and committed guesses whenever the
+  // target word changes. Without this, pack-switching mid-game leaves the
+  // previous word's partial guesses in state (that's the "MOUN" bug).
+  useEffect(() => {
+    setGuesses([]);
+    setCurrent("");
+    setShowHint(false);
+  }, [target]);
+
   const won = guesses.includes(target);
   const lost = guesses.length >= 6 && !won;
   const done = won || lost;
@@ -1772,36 +1789,87 @@ export function GuessWord() {
       </div>
 
       {showEdit && (
-        <div className="bg-white rounded-2xl p-5 border-2 border-[#fde0e8] space-y-2">
-          {packSys.data.map((w, i) => (
-            <div key={i} className="grid grid-cols-5 gap-2">
-              <input
-                value={w.word}
-                onChange={(e) => {
-                  const n = [...packSys.data];
-                  n[i] = { ...w, word: e.target.value.toUpperCase() };
-                  packSys.setData(n);
-                }}
-                className="col-span-1 px-2 py-1 border-2 border-[#fde0e8] rounded font-bold"
-              />
-              <input
-                value={w.hint}
-                onChange={(e) => {
-                  const n = [...packSys.data];
-                  n[i] = { ...w, hint: e.target.value };
-                  packSys.setData(n);
-                }}
-                placeholder="Hint"
-                className="col-span-4 px-2 py-1 border-2 border-[#fde0e8] rounded"
-              />
-            </div>
-          ))}
+        <div className="bg-white rounded-2xl p-5 border-2 border-[#fde0e8] space-y-3">
+          <p className="font-hand text-xl text-[#c8264f]">
+            Words in this pack ({packSys.data.length})
+          </p>
+          {packSys.data.length === 0 && (
+            <p className="text-sm text-[#5a4048] italic">
+              No words yet. Add your first one below.
+            </p>
+          )}
+          {packSys.data.map((w, i) => {
+            const len = (w.word ?? "").length;
+            return (
+              <div
+                key={i}
+                className="border-l-4 border-[#fde0e8] pl-3 grid grid-cols-12 gap-2 items-center"
+              >
+                <div className="col-span-5 sm:col-span-4">
+                  <input
+                    value={w.word}
+                    placeholder="WORD"
+                    onChange={(e) => {
+                      const n = [...packSys.data];
+                      n[i] = {
+                        ...w,
+                        word: e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase(),
+                      };
+                      packSys.setData(n);
+                    }}
+                    className="w-full px-2 py-1 border-2 border-[#fde0e8] rounded font-mono font-bold uppercase tracking-wider"
+                  />
+                  <p
+                    className={`text-xs mt-0.5 ${
+                      len === 0
+                        ? "text-red-600"
+                        : len < 4
+                        ? "text-amber-600"
+                        : "text-[#5a4048]"
+                    }`}
+                  >
+                    {len} letter{len === 1 ? "" : "s"}
+                    {len === 0 && " — empty!"}
+                    {len > 0 && len < 4 && " — short word"}
+                  </p>
+                </div>
+                <input
+                  value={w.hint}
+                  onChange={(e) => {
+                    const n = [...packSys.data];
+                    n[i] = { ...w, hint: e.target.value };
+                    packSys.setData(n);
+                  }}
+                  placeholder="Hint (e.g. 'A large landform that rises high above the ground')"
+                  className="col-span-6 sm:col-span-7 px-2 py-1 border-2 border-[#fde0e8] rounded text-sm"
+                />
+                <button
+                  onClick={() => {
+                    if (confirm(`Delete "${w.word}"?`)) {
+                      packSys.setData(packSys.data.filter((_, j) => j !== i));
+                    }
+                  }}
+                  className="col-span-1 text-red-600 hover:bg-red-50 rounded p-1 text-sm"
+                  aria-label="Delete word"
+                  title="Delete word"
+                >
+                  ✕
+                </button>
+              </div>
+            );
+          })}
           <button
-            onClick={() => packSys.setData([...packSys.data, { word: "WORD", hint: "" }])}
+            onClick={() =>
+              packSys.setData([...packSys.data, { word: "", hint: "" }])
+            }
             className={btnSecondary}
           >
             + Add Word
           </button>
+          <p className="text-xs text-[#5a4048]">
+            Tip: words can be any length. The game automatically uses the right
+            number of letter boxes when it plays.
+          </p>
         </div>
       )}
     </div>
